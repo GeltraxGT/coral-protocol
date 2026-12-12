@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Coral Protocol CLI (simulation).
+
+Usage:
+    bin/coral demo
+    bin/coral bench [--output PATH] [--seeds 1,2,3,4,5]
+    bin/coral sim [--policy P] [--scenario S] [--seed N]
+
+Exit codes: 0 success, 2 usage error or refusal (including core absent),
+1 unexpected error. If the core simulation (coral.sim.run_simulation) is
+absent, every command that needs it refuses with exit 2 and fabricates
+nothing. Python stdlib only.
+"""
+
+import argparse
+import importlib.util
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+LABEL = "Coral Protocol simulation (numbers measure the mechanism, not real reefs or systems)"
+
+
+class CoreAbsentError(RuntimeError):
+    """The core simulation (Slice A) is not present in this checkout."""
+
+
+def load_core():
+    """Return (run_simulation, policies, scenarios) from the real core.
+
+    Raises CoreAbsentError if coral.sim is not present. Other import
+    failures propagate (broken core = error, exit 1, not refusal).
+    """
+    try:
+        from coral.sim import run_simulation
+    except ModuleNotFoundError as exc:
+        if exc.name == "coral" or (exc.name or "").startswith("coral."):
+            raise CoreAbsentError(
+                "core simulation absent: coral.sim.run_simulation not found "
+                "in this checkout (Slice A not merged?). Refusing to "
+                "fabricate results."
+            ) from exc
+        raise
+    policies = ("coral", "monolith", "microservices")
+    scenarios = (
+        "calm_growth",
+        "heatwave",
+        "storm",
+        "heat_and_storm",
+        "volatile",
+    )
+    for module_name in ("coral.sim", "coral.core"):
+        try:
+            module = __import__(module_name, fromlist=["POLICIES", "SCENARIOS"])
+        except ModuleNotFoundError as exc:
+            if exc.name == "coral" or (exc.name or "").startswith("coral."):
+                continue
+            raise
+        if getattr(module, "POLICIES", None):
+            policies = tuple(module.POLICIES)
+        if getattr(module, "SCENARIOS", None):
+            scenarios = tuple(module.SCENARIOS)
+        if getattr(module, "POLICIES", None) and getattr(module, "SCENARIOS", None):
+            break
+    return run_simulation, policies, scenarios
+
+
+def _fmt(value, digits=3):
+    if isinstance(value, (int, float)):
+        return f"{value:.{digits}f}"
+    return "n/a"
+
+
+def _print_result(result):
+    recovery = result.get("recovery_ticks")
+    print(
+        f"  {result.get('policy', '?'):15s} scenario={result.get('scenario', '?')} "
+        f"seed={result.get('seed', '?')} ticks={result.get('ticks', '?')}"
+    )
+    print(
+        f"    availability={_fmt(result.get('availability'))} "
+        f"served={_fmt(result.get('served'), 1)}/{_fmt(result.get('demand'), 1)} "
+        f"mean_capacity={_fmt(result.get('mean_capacity'), 1)} "
+        f"peak_capacity={_fmt(result.get('peak_capacity'), 1)}"
+    )
+    print(
+        f"    total_cost={_fmt(result.get('total_cost'), 1)} "
+        f"cost_per_served={_fmt(result.get('cost_per_served'))} "
+        f"min_health={_fmt(result.get('min_health'))} "
+        f"final_health={_fmt(result.get('final_health'))}"
+    )
+    print(
+        f"    bleach_ticks={result.get('bleach_ticks', 'n/a')} "
+        f"recovery_ticks={recovery if recovery is not None else 'never'}"
+    )
+
+
+def _run_bench(args, loader):
+    """Delegate to bench/bench.py so there is one benchmark implementation."""
+    bench_path = ROOT / "bench" / "bench.py"
+    spec = importlib.util.spec_from_file_location("coral_bench", bench_path)
+    if spec is None or spec.loader is None:
+        print(f"error: cannot load {bench_path}", file=sys.stderr)
+        return 1
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    bench_argv = []
+    if args.output:
+        bench_argv += ["--output", args.output]
+    if args.seeds:
+        bench_argv += ["--seeds", args.seeds]
+    # Pass an injected loader through (tests); otherwise bench loads core
+    # itself and applies the same refusal rules.
+    if loader is not None:
+        # Adapt: bench's CoreAbsentError is its own class; translate ours.
+        def _adapted():
+            try:
+                return loader()
+            except CoreAbsentError as exc:
+                raise module.CoreAbsentError(str(exc)) from exc
+
+        return module.main(bench_argv, _loader=_adapted)
+    return module.main(bench_argv)
+
+
+def _build_parser():
+    parser = argparse.ArgumentParser(
+        prog="coral",
+        description=LABEL + ". Commands: demo, bench, sim.",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser(
+        "demo",
+        help="run all policies on the heatwave scenario, same seed, and compare",
+    )
+
+    bench = sub.add_parser(
+        "bench",
+        help="all policies x scenarios x >=5 seeds -> bench/results.json",
+    )
+    bench.add_argument("--output", default=None, help="results JSON path")
+    bench.add_argument(
+        "--seeds", default=None, help="comma-separated seeds, at least 5"
+    )
+
+    sim = sub.add_parser("sim", help="run one simulation and print its summary")
+    sim.add_argument("--policy", default="coral", help="default: coral")
+    sim.add_argument("--scenario", default="calm_growth", help="default: calm_growth")
+    sim.add_argument("--seed", type=int, default=42, help="default: 42")
+    return parser
+
+
+def main(argv=None, _loader=None):
+    """Entry point. _loader is injectable for tests; default loads core."""
+    parser = _build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:  # argparse: --help (0) or usage error (2)
+        return int(exc.code or 0)
+    if not args.command:
+        parser.print_usage(sys.stderr)
+        print("error: a command is required: demo, bench or sim", file=sys.stderr)
+        return 2
+
+    if args.command == "bench":
+        try:
+            return _run_bench(args, _loader)
+        except Exception as exc:
+            print(f"error: bench failed: {exc}", file=sys.stderr)
+            return 1
+
+    loader = _loader if _loader is not None else load_core
+    try:
+        run_simulation, policies, scenarios = loader()
+    except CoreAbsentError as exc:
+        print(f"refusal: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"error: could not load core simulation: {exc}", file=sys.stderr)
+        return 1
+
+    if args.command == "sim":
+        if args.policy not in policies:
+            print(
+                f"error: unknown policy {args.policy!r}; choose from {list(policies)}",
+                file=sys.stderr,
+            )
+            return 2
+        if args.scenario not in scenarios:
+            print(
+                f"error: unknown scenario {args.scenario!r}; "
+                f"choose from {list(scenarios)}",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            result = run_simulation(args.policy, args.scenario, seed=args.seed)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        except Exception as exc:
+            print(f"error: simulation failed: {exc}", file=sys.stderr)
+            return 1
+        print(LABEL)
+        _print_result(result)
+        return 0
+
+    if args.command == "demo":
+        scenario = "heatwave" if "heatwave" in scenarios else scenarios[0]
+        print(LABEL)
+        print(
+            f"Demo: every policy on scenario={scenario} seed=42 "
+            "(identical seeded trace; coral bleaches under heat, "
+            "baselines cannot)."
+        )
+        try:
+            for policy in policies:
+                _print_result(run_simulation(policy, scenario, seed=42))
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        except Exception as exc:
+            print(f"error: simulation failed: {exc}", file=sys.stderr)
+            return 1
+        print(
+            "Read availability against cost_per_served and min_health: "
+            "bleaching surrenders capacity to protect health, and coral "
+            "is expected to lose somewhere (see SPEC.md)."
+        )
+        return 0
+
+    parser.print_usage(sys.stderr)  # unreachable via argparse choices
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
