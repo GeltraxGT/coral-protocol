@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coral Protocol — reef accretion demo</title>
+<meta name="description" content="In-browser simulation of reef accretion architecture: layers, symbionts, bleaching, storm breakage and regrowth, compared with monolith and microservices on the same seeded trace.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b3b4a'/%3E%3Cpath d='M16 27V15M16 19c-4 0-6-2.4-6-6M16 16c4 0 6-2.4 6-6M10 27v-5M22 27v-5' stroke='%23ff8a5c' stroke-width='3' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='10' cy='11' r='2.4' fill='%232fd4c4'/%3E%3Ccircle cx='22' cy='8' r='2.4' fill='%232fd4c4'/%3E%3Ccircle cx='16' cy='13' r='2.4' fill='%23ffd166'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#07222e; --panel:#0b3242; --panel2:#0e3d50; --ink:#eaf6f7; --muted:#a9c8cf;
+    --accent:#2fd4c4; --coral:#ff8a5c; --warn:#ffd166; --bad:#ff6b6b; --line:#1c5569;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.5}
+  header,main,footer{max-width:1060px;margin:0 auto;padding:0 20px}
+  header{padding-top:28px}
+  h1{font-size:clamp(1.7rem,4vw,2.5rem);margin:0 0 6px;letter-spacing:-.02em}
+  h1 .accent{color:var(--accent)}
+  .lede{color:var(--muted);max-width:72ch;margin:0 0 10px}
+  .label{display:inline-block;border:1px solid var(--warn);color:var(--warn);
+    border-radius:999px;padding:2px 12px;font-size:.85rem;font-weight:600}
+  .controls{display:flex;flex-wrap:wrap;gap:18px 28px;margin:20px 0 14px}
+  fieldset{border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px 12px;margin:0}
+  legend{padding:0 6px;color:var(--muted);font-size:.85rem;font-weight:600;
+    text-transform:uppercase;letter-spacing:.06em}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px}
+  button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);
+    border-radius:999px;padding:7px 16px;font:inherit;font-size:.95rem;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button[aria-pressed="true"]{background:var(--accent);color:#04222b;border-color:var(--accent);font-weight:700}
+  button:focus-visible,input:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+  .transport{align-self:end;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .transport label{color:var(--muted);font-size:.92rem;display:flex;gap:6px;align-items:center;cursor:pointer}
+  .stage{position:relative;border:1px solid var(--line);border-radius:var(--radius);
+    overflow:hidden;background:linear-gradient(#0a3a4f,#06202c)}
+  canvas{display:block;width:100%;height:auto}
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(6,32,44,.92);font-size:1.05rem;color:var(--muted);z-index:2}
+  #loading[hidden]{display:none}
+  .status{margin:14px 0 4px;font-size:1.05rem;min-height:1.6em}
+  .status strong{color:var(--accent)}
+  .counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0 6px}
+  .counter{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px}
+  .counter .name{color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.06em}
+  .counter .value{font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums}
+  .counter .note{color:var(--muted);font-size:.82rem}
+  .explain{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:18px 0}
+  .explain article{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .explain h2{font-size:1rem;margin:0 0 6px}
+  .explain p{margin:0;color:var(--muted);font-size:.94rem}
+  footer{color:var(--muted);font-size:.9rem;padding-bottom:34px}
+  kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;
+    border-radius:5px;padding:0 6px;font-family:inherit;font-size:.85em}
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Coral <span class="accent">Protocol</span></h1>
+  <p class="lede">A service that grows like a reef: capacity <strong>accretes layer by
+  layer</strong>, symbiont helpers multiply it while conditions are good,
+  <strong>bleaching</strong> sheds those symbionts under heat to protect the core, and
+  storms break structure that then regrows from the surviving skeleton. Switch
+  policies mid-run — coral, monolith and microservices all face the
+  <strong>same seeded demand and stress trace</strong>.</p>
+  <p><span class="label">In-browser simulation — a model of the mechanism, not a real reef or a real system</span></p>
+</header>
+
+<main>
+  <div class="controls">
+    <fieldset>
+      <legend>Policy</legend>
+      <div class="btnrow" role="group" aria-label="Policy">
+        <button type="button" data-policy="coral" aria-pressed="true">Coral</button>
+        <button type="button" data-policy="monolith" aria-pressed="false">Monolith</button>
+        <button type="button" data-policy="microservices" aria-pressed="false">Microservices</button>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Scenario</legend>
+      <div class="btnrow" role="group" aria-label="Scenario">
+        <button type="button" data-scenario="calm_growth" aria-pressed="true">Calm growth</button>
+        <button type="button" data-scenario="heatwave" aria-pressed="false">Heatwave</button>
+        <button type="button" data-scenario="storm" aria-pressed="false">Storm</button>
+      </div>
+    </fieldset>
+    <div class="transport">
+      <button type="button" id="playBtn" aria-pressed="false">Pause</button>
+      <button type="button" id="stepBtn">Step 1 tick</button>
+      <button type="button" id="resetBtn">Reset</button>
+      <label><input type="checkbox" id="motionToggle"> Reduce motion</label>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div id="loading" role="status">Loading reef simulation…</div>
+    <canvas id="reef" width="1020" height="440" role="img"
+      aria-label="Animated reef. The counters and status line below describe the same state in words."></canvas>
+  </div>
+
+  <p class="status" id="status" aria-live="polite"><strong>Status:</strong> starting…</p>
+
+  <section class="counters" aria-label="Simulation counters">
+    <div class="counter"><div class="name">Tick</div><div class="value" id="cTick">0</div><div class="note" id="cTickNote">of 120</div></div>
+    <div class="counter"><div class="name">Demand</div><div class="value" id="cDemand">–</div><div class="note">requests this tick</div></div>
+    <div class="counter"><div class="name">Capacity</div><div class="value" id="cCapacity">–</div><div class="note" id="cCapacityNote">requests it can serve</div></div>
+    <div class="counter"><div class="name">Availability</div><div class="value" id="cAvail">–</div><div class="note">served ÷ demand, whole run</div></div>
+    <div class="counter"><div class="name">Health</div><div class="value" id="cHealth">–</div><div class="note" id="cHealthNote">core condition</div></div>
+    <div class="counter"><div class="name">Symbionts</div><div class="value" id="cSym">–</div><div class="note" id="cSymNote">helpers present</div></div>
+    <div class="counter"><div class="name">Structure</div><div class="value" id="cLayers">–</div><div class="note" id="cLayersNote">accreted layers</div></div>
+    <div class="counter"><div class="name">Heat</div><div class="value" id="cHeat">–</div><div class="note" id="cHeatNote">water temperature stress</div></div>
+  </section>
+
+  <section class="explain">
+    <article>
+      <h2>Coral — accrete, host, bleach, regrow</h2>
+      <p>Layers accrete slowly and permanently, so growth lags a sudden demand
+      rise (an honest loss in calm weather). Symbionts multiply capacity while
+      the water is cool; past the heat threshold the reef bleaches — colour
+      drains to white as symbionts are shed — sacrificing capacity to keep the
+      core alive. Storms break a fraction of layers; regrowth from the
+      surviving skeleton is faster than a cold start.</p>
+    </article>
+    <article>
+      <h2>Monolith — one big block</h2>
+      <p>Cheap, efficient capacity, but scaling happens in slow steps and a
+      storm or heatwave damages the whole block at once. Repair is slow, so a
+      single bad event shows up as a long availability dip.</p>
+    </article>
+    <article>
+      <h2>Microservices — many small units</h2>
+      <p>Elastic: units spin up fast to meet demand and a storm only kills some
+      of them. The cost is coordination, which grows with unit count, and under
+      sustained heat failures can cascade between units.</p>
+    </article>
+  </section>
+</main>
+
+<footer>
+  <p>Keyboard: <kbd>P</kbd> play/pause, <kbd>S</kbd> step one tick, <kbd>R</kbd> reset.
+  All controls are reachable with <kbd>Tab</kbd>. If your system prefers reduced
+  motion, the simulation starts paused — use Step to advance tick by tick.
+  Every policy replays the identical seeded trace (seed 42), so differences you
+  see come from the policy, not from luck. Numbers measure this toy mechanism
+  only; the benchmark in the repository reports the same model over more
+  scenarios and seeds, including where coral loses.</p>
+</footer>
+
+<script>
+"use strict";
+/* Coral Protocol demo — self-contained in-browser simulation.
+   One seeded trace (demand, heat, storm) is generated up front per scenario;
+   every policy replays that identical trace, so comparisons are fair. */
+
+var TICKS = 120, SEED = 42;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;
+  var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;};}
+
+var SCENARIOS = {
+  calm_growth:{label:"Calm growth", base:60, growth:0.55, heatBase:0.25,
+    heatStart:-1, heatEnd:-1, heatLevel:0.25, stormTick:-1, stormDamage:0},
+  heatwave:{label:"Heatwave", base:70, growth:0.35, heatBase:0.3,
+    heatStart:35, heatEnd:85, heatLevel:0.95, stormTick:-1, stormDamage:0},
+  storm:{label:"Storm", base:70, growth:0.4, heatBase:0.3,
+    heatStart:-1, heatEnd:-1, heatLevel:0.3, stormTick:55, stormDamage:0.45}
+};
+
+function makeTrace(name){
+  var s = SCENARIOS[name], rng = mulberry32(SEED), trace = [];
+  for(var t=0;t<TICKS;t++){
+    var wave = 14*Math.sin(t/9) + 8*Math.sin(t/3.7+1.3);
+    var demand = Math.max(10, s.base + s.growth*t + wave + (rng()-0.5)*10);
+    var heat = s.heatBase + (rng()-0.5)*0.06;
+    if(s.heatStart>=0 && t>=s.heatStart && t<s.heatEnd){
+      var ramp = Math.min(1,(t-s.heatStart)/8,(s.heatEnd-t)/8);
+      heat = s.heatBase + (s.heatLevel-s.heatBase)*Math.max(0,ramp) + (rng()-0.5)*0.04;
+    }
+    trace.push({tick:t, demand:demand, heat:Math.min(1,Math.max(0,heat)),
+      storm:(t===s.stormTick)?s.stormDamage:0});
+  }
+  return trace;
+}
+
+/* --- policy state machines: step(state, traceTick) -> snapshot --- */
+function newState(policy){
+  if(policy==="coral") return {policy:policy,layers:4.2,symbionts:1,health:1,
+    served:0,demand:0,bleached:false,broken:0,regrowing:false};
+  if(policy==="monolith") return {policy:policy,capacity:70,health:1,
+    served:0,demand:0,damaged:0};
+  return {policy:policy,units:7,health:1,served:0,demand:0,failed:0};
+}
+var LAYER_CAP = 9;          /* base capacity per accreted layer */
+var SYM_MULT = 0.85;        /* symbionts multiply capacity by up to +85% */
+var BLEACH_HEAT = 0.7;      /* heat above this sheds symbionts */
+
+function stepCoral(st, tr){
+  var events = [];
+  /* accretion: rate-limited, faster regrowth from surviving skeleton */
+  var target = tr.demand/ (LAYER_CAP*(1+SYM_MULT*Math.max(st.symbionts,0.25)));
+  var rate = st.regrowing ? 0.55 : 0.3;
+  if(st.layers < target) st.layers = Math.min(target, st.layers + rate);
+  if(st.regrowing && st.layers >= target*0.95) st.regrowing = false;
+  /* bleaching: shed symbionts under heat, protecting the core */
+  st.bleached = false;
+  if(tr.heat > BLEACH_HEAT){
+    var before = st.symbionts;
+    st.symbionts = Math.max(0, st.symbionts - 0.22);
+    st.bleached = st.symbionts < 0.6;
+    if(before >= 0.6 && st.symbionts < 0.6)
+      events.push("heat passed the bleaching threshold — symbionts shed, colour draining to white, core protected");
+    st.health = Math.max(0.55, st.health - 0.004); /* protected, not immune */
+  } else {
+    if(st.symbionts < 1){
+      st.symbionts = Math.min(1, st.symbionts + 0.035);
+      if(st.symbionts >= 0.99) events.push("water cool again — symbionts fully returned, colour restored");
+    }
+    st.health = Math.min(1, st.health + 0.01);
+  }
+  /* storm breakage */
+  st.broken = 0;
+  if(tr.storm > 0){
+    st.broken = st.layers * tr.storm;
+    st.layers -= st.broken;
+    st.health = Math.max(0.4, st.health - 0.18);
+    st.regrowing = true;
+    events.push("storm broke "+st.broken.toFixed(1)+" layers — regrowth from the surviving skeleton begins");
+  }
+  var capacity = st.layers * LAYER_CAP * (1 + SYM_MULT*st.symbionts) * (0.55+0.45*st.health);
+  return finish(st, tr, capacity, events, {
+    structure: st.layers, structureNote:"accreted layers",
+    symbionts: st.symbionts,
+    symbiontNote: st.bleached ? "shed — bleached white" : "helpers present"});
+}
+function stepMonolith(st, tr){
+  var events = [];
+  /* slow scaling steps toward demand */
+  if(st.capacity < tr.demand) st.capacity = Math.min(tr.demand*1.05, st.capacity + 1.1);
+  else if(st.capacity > tr.demand*1.25) st.capacity = Math.max(tr.demand, st.capacity - 0.5);
+  st.damaged = 0;
+  if(tr.storm > 0){
+    st.damaged = st.capacity * tr.storm * 0.8;
+    st.capacity -= st.damaged;
+    st.health = Math.max(0.3, st.health - 0.35);
+    events.push("storm hit the whole block at once — capacity knocked down, slow repair ahead");
+  }
+  if(tr.heat > BLEACH_HEAT){
+    st.health = Math.max(0.35, st.health - 0.02);
+    st.capacity = Math.max(20, st.capacity - 0.8);
+    if(Math.abs(tr.heat-0.9)<0.2 && st.health<0.8)
+      events.push("heat damages the single block — no symbionts to shed, so the core takes it");
+  } else {
+    st.health = Math.min(1, st.health + 0.006); /* slow repair */
+  }
+  var capacity = st.capacity * (0.5+0.5*st.health);
+  return finish(st, tr, capacity, events, {
+    structure: 1, structureNote:"one single block",
+    symbionts: null, symbiontNote:"no symbionts in this policy"});
+}
+function stepMicro(st, tr){
+  var events = [];
+  var unitCap = 11;
+  var want = Math.ceil(tr.demand/unitCap);
+  /* fast elastic scaling, coordination cost grows with unit count */
+  st.units += Math.sign(want-st.units)*Math.min(Math.abs(want-st.units),3);
+  st.failed = 0;
+  if(tr.storm > 0){
+    st.failed = Math.round(st.units*tr.storm*0.7);
+    st.units = Math.max(1, st.units - st.failed);
+    st.health = Math.max(0.5, st.health - 0.12);
+    events.push("storm killed "+st.failed+" units — the rest keep serving, replacements spin up fast");
+  }
+  if(tr.heat > BLEACH_HEAT){
+    /* cascade risk: failures spread between units under heat */
+    var extra = (tr.tick % 4 === 0) ? 1 : 0; /* deterministic cascade cadence */
+    if(extra && st.units > 3){ st.units -= extra; st.failed += extra;
+      events.push("heat cascade: a failing unit overloaded its neighbours"); }
+    st.health = Math.max(0.45, st.health - 0.012);
+  } else {
+    st.health = Math.min(1, st.health + 0.02);
+  }
+  var coordination = 1 - Math.min(0.35, st.units*0.012);
+  var capacity = st.units * unitCap * coordination * (0.6+0.4*st.health);
+  return finish(st, tr, capacity, events, {
+    structure: st.units, structureNote:"running units (coordination cost rises with count)",
+    symbionts: null, symbiontNote:"no symbionts in this policy"});
+}
+function finish(st, tr, capacity, events, extra){
+  var served = Math.min(tr.demand, capacity);
+  st.served += served; st.demand += tr.demand;
+  if(capacity < tr.demand*0.8 && !events.length && !st.bleached)
+    events.push("capacity below demand — some requests unserved this tick");
+  return {tick:tr.tick, demand:tr.demand, heat:tr.heat, storm:tr.storm,
+    capacity:capacity, served:served, health:st.health,
+    availability: st.demand ? st.served/st.demand : 1,
+    events:events, structure:extra.structure, structureNote:extra.structureNote,
+    symbionts:extra.symbionts, symbiontNote:extra.symbiontNote,
+    bleached: !!st.bleached, broken: st.broken||st.failed||st.damaged||0,
+    regrowing: !!st.regrowing};
+}
+var STEPPERS = {coral:stepCoral, monolith:stepMonolith, microservices:stepMicro};
+
+/* --- UI --- */
+var canvas = document.getElementById("reef"), ctx = canvas.getContext("2d");
+var els = {};
+["status","cTick","cTickNote","cDemand","cCapacity","cAvail","cHealth","cHealthNote",
+ "cSym","cSymNote","cLayers","cLayersNote","cHeat","cHeatNote","playBtn","loading"]
+ .forEach(function(id){ els[id]=document.getElementById(id); });
+
+var policy = "coral", scenario = "calm_growth";
+var trace = makeTrace(scenario), state = newState(policy), snap = null;
+var tick = 0, playing = true, timer = null, debris = [];
+var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var motionToggle = document.getElementById("motionToggle");
+motionToggle.checked = reduceMotion;
+if(reduceMotion) playing = false;
+
+function pct(x){ return Math.round(x*100)+"%"; }
+function healthWord(h){ return h>0.85?"healthy":h>0.65?"stressed":h>0.45?"damaged":"critical"; }
+function heatWord(h){ return h>BLEACH_HEAT?"above bleaching threshold":h>0.5?"warm":"cool"; }
+
+function render(){
+  if(!snap) return;
+  els.cTick.textContent = snap.tick+1;
+  els.cTickNote.textContent = "of "+TICKS+" · seed "+SEED;
+  els.cDemand.textContent = Math.round(snap.demand);
+  els.cCapacity.textContent = Math.round(snap.capacity);
+  els.cAvail.textContent = pct(snap.availability);
+  els.cHealth.textContent = pct(snap.health);
+  els.cHealthNote.textContent = "core is "+healthWord(snap.health);
+  els.cSym.textContent = snap.symbionts===null ? "n/a" : pct(snap.symbionts);
+  els.cSymNote.textContent = snap.symbiontNote;
+  els.cLayers.textContent = (Math.round(snap.structure*10)/10);
+  els.cLayersNote.textContent = snap.structureNote;
+  els.cHeat.textContent = pct(snap.heat);
+  els.cHeatNote.textContent = heatWord(snap.heat);
+  var head = SCENARIOS[scenario].label+" · "+policy+" · tick "+(snap.tick+1)+": ";
+  var body = snap.events.length ? snap.events.join("; ")+"."
+    : (snap.bleached ? "bleached — symbionts shed, serving at reduced capacity while the core stays protected."
+      : snap.regrowing ? "regrowing from the surviving skeleton."
+      : "serving demand, structure accreting steadily.");
+  els.status.innerHTML = "";
+  var strong = document.createElement("strong"); strong.textContent = "Status: ";
+  els.status.appendChild(strong);
+  els.status.appendChild(document.createTextNode(head+body+
+    " Availability so far "+pct(snap.availability)+", health "+pct(snap.health)+
+    " ("+healthWord(snap.health)+")."));
+  draw();
+}
+
+/* --- canvas drawing --- */
+function lerp(a,b,t){return a+(b-a)*t;}
+function mix(c1,c2,t){return "rgb("+Math.round(lerp(c1[0],c2[0],t))+","+
+  Math.round(lerp(c1[1],c2[1],t))+","+Math.round(lerp(c1[2],c2[2],t))+")";}
+var VIVID=[255,122,80], TEAL=[47,212,196], WHITE=[238,242,240], GREY=[140,155,160];
+
+function draw(){
+  var W=canvas.width,H=canvas.height,floor=H-46;
+  ctx.clearRect(0,0,W,H);
+  /* water tint warms with heat */
+  var heat = snap?snap.heat:0.3;
+  ctx.fillStyle = mix([10,58,79],[92,52,44],Math.max(0,heat-0.3)*0.55);
+  ctx.fillRect(0,0,W,H);
+  /* light rays + bubbles (static when reduced motion: fixed by tick) */
+  ctx.fillStyle="rgba(255,255,255,0.05)";
+  for(var i=0;i<5;i++){ctx.beginPath();
+    ctx.moveTo(90+i*210,0);ctx.lineTo(150+i*210,0);ctx.lineTo(90+i*210,floor);ctx.closePath();ctx.fill();}
+  var rng=mulberry32(7);
+  ctx.fillStyle="rgba(255,255,255,0.35)";
+  for(var b=0;b<26;b++){var bx=rng()*W, by=(rng()*floor + (reduceMotion?0:(snap?snap.tick*3:0)) )%floor;
+    ctx.beginPath();ctx.arc(bx,floor-by,1.6+rng()*2.4,0,7);ctx.fill();}
+  /* seabed */
+  ctx.fillStyle="#8a7a56";ctx.fillRect(0,floor,W,H-floor);
+  ctx.fillStyle="#77684a";ctx.fillRect(0,floor,W,5);
+  if(!snap) return;
+  if(policy==="coral") drawCoral(W,floor);
+  else if(policy==="monolith") drawMonolith(W,floor);
+  else drawMicro(W,floor);
+  /* falling debris after breakage */
+  ctx.fillStyle=mix(VIVID,WHITE,snap.bleached?0.85:0.1);
+  debris=debris.filter(function(d){return d.y<floor;});
+  debris.forEach(function(d){ctx.fillRect(d.x,d.y,d.s,d.s*0.7);
+    if(!reduceMotion){d.y+=d.v;d.x+=d.vx;}});
+  /* demand vs capacity bars, labelled in words on canvas too */
+  drawBars(W);
+  if(snap.storm>0){ctx.fillStyle="rgba(255,209,102,0.9)";ctx.font="bold 22px system-ui";
+    ctx.fillText("STORM — structure breaking",24,36);}
+  else if(snap.bleached){ctx.fillStyle="rgba(255,255,255,0.95)";ctx.font="bold 22px system-ui";
+    ctx.fillText("BLEACHED — symbionts shed, core protected",24,36);}
+}
+function drawBars(W){
+  var max=170,bw=210,x=W-bw-24;
+  ctx.font="13px system-ui";ctx.textAlign="left";
+  ctx.fillStyle="rgba(234,246,247,0.9)";ctx.fillText("demand "+Math.round(snap.demand),x,26);
+  ctx.fillStyle="#ffd166";ctx.fillRect(x,32,bw*Math.min(1,snap.demand/max),10);
+  ctx.fillStyle="rgba(234,246,247,0.9)";ctx.fillText("capacity "+Math.round(snap.capacity),x,60);
+  ctx.fillStyle=snap.capacity>=snap.demand?"#2fd4c4":"#ff6b6b";
+  ctx.fillRect(x,66,bw*Math.min(1,snap.capacity/max),10);
+}
+function drawCoral(W,floor){
+  /* branches of stacked layer-blocks; colour drains as symbionts shed */
+  var sym=snap.symbionts===null?1:snap.symbionts;
+  var branches=7, perBranch=snap.structure*1.7;
+  var rng=mulberry32(99);
+  for(var i=0;i<branches;i++){
+    var bx=90+i*((W-180)/(branches-1))+(rng()-0.5)*26;
+    var hgt=Math.max(2,perBranch*(0.65+rng()*0.7));
+    var lean=(rng()-0.5)*0.35;
+    for(var j=0;j<hgt;j++){
+      var y=floor-(j+1)*13, x=bx+lean*j*9;
+      var base=(j%3===0)?TEAL:VIVID;
+      ctx.fillStyle=mix(WHITE,base,0.12+0.88*sym);
+      var wdt=30-j*0.55;
+      ctx.beginPath();ctx.roundRect(x-wdt/2,y,Math.max(9,wdt),11,5);ctx.fill();
+      if(sym>0.35 && j===Math.floor(hgt)-1){ /* symbiont polyps on tips */
+        ctx.fillStyle=mix(WHITE,[255,209,102],sym);
+        ctx.beginPath();ctx.arc(x,y-3,5.5,0,7);ctx.fill();}
+    }
+  }
+  ctx.fillStyle="rgba(234,246,247,0.9)";ctx.font="14px system-ui";
+  ctx.fillText("reef: "+(Math.round(snap.structure*10)/10)+" layers · symbionts "+pct(sym)+
+    (snap.bleached?" · BLEACHED (white)":" · coloured = symbionts present"),24,canvas.height-16);
+}
+function drawMonolith(W,floor){
+  var hgt=60+snap.capacity*1.5, wdt=300, x=W/2-wdt/2, y=floor-hgt;
+  ctx.fillStyle=mix(GREY,[90,110,125],snap.health);
+  ctx.beginPath();ctx.roundRect(x,y,wdt,hgt,10);ctx.fill();
+  ctx.strokeStyle="rgba(20,30,36,0.55)";ctx.lineWidth=2;
+  var cracks=Math.round((1-snap.health)*9);
+  var rng=mulberry32(5);
+  for(var i=0;i<cracks;i++){ctx.beginPath();var cx=x+30+rng()*(wdt-60);
+    ctx.moveTo(cx,y+8);ctx.lineTo(cx+(rng()-0.5)*44,y+hgt*0.55);
+    ctx.lineTo(cx+(rng()-0.5)*60,y+hgt-10);ctx.stroke();}
+  ctx.fillStyle="rgba(234,246,247,0.95)";ctx.font="bold 17px system-ui";ctx.textAlign="center";
+  ctx.fillText("ONE BLOCK",W/2,y+hgt/2);ctx.textAlign="left";
+  ctx.font="14px system-ui";
+  ctx.fillText("monolith: single block · health "+pct(snap.health)+" ("+healthWord(snap.health)+
+    ") · cracks show damage",24,canvas.height-16);
+}
+function drawMicro(W,floor){
+  var units=Math.round(snap.structure), cols=8, size=54, gap=16;
+  var x0=W/2-(cols*(size+gap)-gap)/2;
+  for(var i=0;i<units;i++){
+    var col=i%cols,row=Math.floor(i/cols);
+    var x=x0+col*(size+gap), y=floor-(row+1)*(size+gap)+gap;
+    ctx.fillStyle=mix(GREY,TEAL,snap.health);
+    ctx.beginPath();ctx.roundRect(x,y,size,size,10);ctx.fill();
+    ctx.fillStyle="rgba(4,34,43,0.85)";ctx.font="bold 14px system-ui";ctx.textAlign="center";
+    ctx.fillText("svc",x+size/2,y+size/2+5);ctx.textAlign="left";
+  }
+  ctx.fillStyle="rgba(234,246,247,0.9)";ctx.font="14px system-ui";
+  ctx.fillText("microservices: "+units+" units · coordination cost grows with count · health "+
+    pct(snap.health),24,canvas.height-16);
+}
+
+/* --- run control --- */
+function advance(){
+  if(tick>=TICKS){ pause(); els.status.innerHTML="<strong>Status:</strong> run complete — "+
+    SCENARIOS[scenario].label+" under "+policy+": availability "+pct(snap.availability)+
+    ", final health "+pct(snap.health)+". Reset or switch policy/scenario to replay the same seeded trace.";
+    return; }
+  snap = STEPPERS[policy](state, trace[tick]);
+  if(snap.broken>0.4){ /* spawn debris where structure broke */
+    var n=Math.min(26,Math.round(snap.broken*4));
+    for(var i=0;i<n;i++) debris.push({x:120+Math.random()*(canvas.width-240),
+      y:canvas.height-190-Math.random()*90,s:6+Math.random()*9,
+      v:2+Math.random()*3,vx:(Math.random()-0.5)*2});
+  }
+  tick++; render();
+}
+function play(){ if(timer) return; playing=true; syncPlayBtn();
+  timer=setInterval(advance, reduceMotion?900:260); }
+function pause(){ playing=false; if(timer){clearInterval(timer);timer=null;} syncPlayBtn(); }
+function syncPlayBtn(){ els.playBtn.textContent=playing?"Pause":"Play";
+  els.playBtn.setAttribute("aria-pressed", playing?"true":"false"); }
+function reset(keepPlaying){
+  pause(); trace=makeTrace(scenario); state=newState(policy);
+  tick=0; snap=null; debris=[];
+  advance();                       /* show tick 1 immediately, never a blank stage */
+  if(keepPlaying!==false && !reduceMotion) play(); else syncPlayBtn();
+}
+function select(attr,value){
+  document.querySelectorAll("[data-"+attr+"]").forEach(function(b){
+    b.setAttribute("aria-pressed", b.dataset[attr]===value?"true":"false");});
+}
+document.querySelectorAll("[data-policy]").forEach(function(b){
+  b.addEventListener("click",function(){ policy=b.dataset.policy; select("policy",policy); reset(playing); });});
+document.querySelectorAll("[data-scenario]").forEach(function(b){
+  b.addEventListener("click",function(){ scenario=b.dataset.scenario; select("scenario",scenario); reset(playing); });});
+els.playBtn.addEventListener("click",function(){ playing?pause():play(); });
+document.getElementById("stepBtn").addEventListener("click",function(){ pause(); advance(); });
+document.getElementById("resetBtn").addEventListener("click",function(){ reset(playing); });
+motionToggle.addEventListener("change",function(){
+  reduceMotion=motionToggle.checked; if(reduceMotion) pause(); draw(); });
+document.addEventListener("keydown",function(e){
+  if(e.target.matches("input,textarea,select")||e.metaKey||e.ctrlKey||e.altKey) return;
+  var k=e.key.toLowerCase();
+  if(k==="p"){ playing?pause():play(); }
+  else if(k==="s"){ pause(); advance(); }
+  else if(k==="r"){ reset(playing); }
+});
+
+/* init: loading state first, then first frame */
+requestAnimationFrame(function(){
+  reset(!reduceMotion);
+  els.loading.hidden = true;
+});
+</script>
+</body>
+</html>
